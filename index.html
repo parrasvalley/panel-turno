@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Panel de Turno</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:#04080f;color:#eef0f8;font-family:system-ui;min-height:100vh;}
+.hdr{background:linear-gradient(180deg,#070c18,#04080f);border-bottom:3px solid #1e3f6a;padding:12px 16px 0;position:sticky;top:0;z-index:100;box-shadow:0 4px 20px rgba(0,0,0,0.5);}
+.tabs{display:flex;margin-top:10px;}
+.tab{flex:1;padding:11px 4px;border:none;background:transparent;font-family:system-ui;font-size:11px;font-weight:900;cursor:pointer;color:#2a4a6a;border-bottom:3px solid transparent;letter-spacing:1px;text-transform:uppercase;}
+.tab.on{color:#7eb3ff;border-bottom:3px solid #7eb3ff;background:rgba(126,179,255,0.12);}
+.wrap{max-width:480px;margin:0 auto;padding:13px 12px 80px;}
+.sec{font-size:9px;font-weight:900;letter-spacing:3px;text-transform:uppercase;color:#2a5a8a;margin:16px 0 9px;display:flex;align-items:center;gap:8px;}
+.sec::after{content:'';flex:1;height:1px;background:rgba(30,58,90,0.5);}
+/* ETA */
+.eta-card{border-radius:18px;padding:22px 18px;text-align:center;margin-bottom:14px;border:2px solid;}
+.eta-hora{font-size:64px;font-weight:900;font-family:Georgia,serif;line-height:1;}
+/* Cards */
+.pcard{background:rgba(255,255,255,0.04);border-radius:14px;padding:16px;margin-bottom:10px;border:2px solid;}
+.bwrap{height:9px;border-radius:5px;background:rgba(255,255,255,0.07);margin:9px 0 5px;}
+.bfill{height:100%;border-radius:4px;}
+/* Cells */
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
+.cell{background:rgba(0,0,0,0.5);border-radius:10px;padding:11px 6px;text-align:center;border:1px solid rgba(255,255,255,0.08);}
+.cl{font-size:8px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:5px;opacity:0.55;}
+.cv{font-size:22px;font-weight:900;font-family:Georgia,serif;line-height:1;}
+.cu{font-size:9px;margin-top:3px;opacity:0.5;}
+/* Dia selector */
+.dsels{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:4px;}
+.dsel{padding:7px 11px;border-radius:9px;border:2px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.02);font-family:system-ui;font-size:11px;font-weight:800;cursor:pointer;color:#3a5a8a;}
+.dsel.on{border-color:#7eb3ff;color:#c8deff;background:rgba(126,179,255,0.15);}
+/* Malla */
+.mrow{background:rgba(0,0,0,0.4);border-radius:9px;padding:10px 12px;margin-bottom:6px;border:1px solid rgba(255,255,255,0.07);}
+/* Btn */
+.rbtn{padding:9px 16px;background:rgba(126,179,255,0.07);border:1px solid rgba(126,179,255,0.2);border-radius:9px;color:#7eb3ff;font-family:system-ui;font-size:12px;font-weight:700;cursor:pointer;}
+.rbtn:disabled{opacity:0.4;}
+/* Alerta */
+.alerta{border-radius:10px;padding:9px 12px;font-size:12px;font-weight:700;border:2px solid;margin-top:8px;}
+/* Sin datos */
+.empty{background:rgba(126,179,255,0.03);border:2px solid rgba(126,179,255,0.08);border-radius:12px;padding:20px;text-align:center;margin-bottom:10px;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+var useState=React.useState;
+var useEffect=React.useEffect;
+var FB_INV="https://parrasvalley-default-rtdb.firebaseio.com/recibo-inv-v1.json";
+var FB_AJU="https://parrasvalley-default-rtdb.firebaseio.com/campo-proy-ajustes-v1.json";
+var FB_SEG="https://parrasvalley-default-rtdb.firebaseio.com/campo-proy-semanas-v1.json";
+var FB_CAMPO="https://parrasvalley-default-rtdb.firebaseio.com/campo-proyeccion-v1.json";
+var DIAS=["Viernes","Sabado","Domingo","Lunes","Martes","Miercoles","Jueves"];
+var LINEAS=[
+  {id:"persa",  prodKey:"Persa",  nombre:"Persa",  color:"#86c87a"},
+  {id:"slicer", prodKey:"Slicer", nombre:"Slicer", color:"#60a5fa"},
+  {id:"europeo",prodKey:"Europeo",nombre:"Europeo",color:"#c084fc"},
+  {id:"morron", prodKey:"Morron", nombre:"Morron", color:"#f97316"},
+  {id:"minibel",prodKey:"Minibel",nombre:"Minibel",color:"#f472b6"}
+];
+var RANCHOS=["pvt","crp","f4h"];
+var HORA_LIMITE=22;
+function fmt2(n){return n<10?"0"+n:""+n;}
+function horaFmt(ts){var d=new Date(ts);return fmt2(d.getHours())+":"+fmt2(d.getMinutes());}
+function esManana(ts){return new Date(ts).toDateString()!==new Date().toDateString();}
+function fmtDur(min){var m=Math.round(min);if(m<60)return m+" min";return Math.floor(m/60)+"h "+fmt2(m%60)+"m";}
+function r1(n){return Math.round(n*10)/10;}
+function nv(v){var x=parseFloat(v);return isNaN(x)?0:x;}
+function getSemIni(){
+  var d=new Date();var dia=d.getDay();
+  var diff=dia>=5?(dia-5):(dia+2);
+  var ini=new Date(d);ini.setDate(d.getDate()-diff);
+  return ini.toISOString().split("T")[0];
+}
+function getDiaIdx(){return (new Date().getDay()+2)%7;}
+function calcVel(lotes){
+  var comp=lotes.filter(function(l){return l.procesado&&l.tsEnvio&&l.tsTermino&&l.tsTermino>l.tsEnvio&&(l.cajas||0)>0;});
+  if(!comp.length)return null;
+  comp.sort(function(a,b){return b.tsTermino-a.tsTermino;});
+  var muestra=comp.slice(0,6);
+  var sumP=0;var sumV=0;
+  muestra.forEach(function(l,i){
+    var h=(l.tsTermino-l.tsEnvio)/3600000;if(h<0.04)return;
+    var p=Math.pow(0.65,i);sumV+=(l.cajas/h)*p;sumP+=p;
+  });
+  return sumP>0?sumV/sumP:null;
+}
+function velUltimo(lotes){
+  var comp=lotes.filter(function(l){return l.procesado&&l.tsEnvio&&l.tsTermino&&l.tsTermino>l.tsEnvio&&(l.cajas||0)>0;});
+  if(!comp.length)return null;
+  comp.sort(function(a,b){return b.tsTermino-a.tsTermino;});
+  var l=comp[0];var h=(l.tsTermino-l.tsEnvio)/3600000;
+  return h>=0.04?l.cajas/h:null;
+}
+function calcVelMalla(lotes){
+  var comp=lotes.filter(function(l){return l.procesado&&l.tsEnvio&&l.tsTermino&&l.tsTermino>l.tsEnvio&&(l.cajas||0)>0;});
+  var mallas={};
+  comp.forEach(function(l){
+    var m=(l.malla||"?").toString().trim();
+    var h=(l.tsTermino-l.tsEnvio)/3600000;if(h<0.04)return;
+    if(!mallas[m])mallas[m]={n:0,sumV:0};
+    mallas[m].n++;mallas[m].sumV+=l.cajas/h;
+  });
+  return Object.keys(mallas).map(function(m){return{malla:m,velH:mallas[m].sumV/mallas[m].n,n:mallas[m].n};})
+    .sort(function(a,b){return b.velH-a.velH;});
+}
+function safeFetch(url){
+  return fetch(url).then(function(r){return r.json();}).catch(function(){return null;});
+}
+
+function App(){
+  var s1=useState({});var inv=s1[0];var setInv=s1[1];
+  var s2=useState({});var proy=s2[0];var setProy=s2[1];
+  var s3=useState(false);var carg=s3[0];var setCarg=s3[1];
+  var s4=useState(null);var act=s4[0];var setAct=s4[1];
+  var s5=useState(Date.now());var ahora=s5[0];var setAhora=s5[1];
+  var s6=useState("rend");var tab=s6[0];var setTab=s6[1];
+  var s7=useState(getDiaIdx());var diaSelIdx=s7[0];var setDiaSelIdx=s7[1];
+  var s8=useState(null);var diagMsg=s8[0];var setDiagMsg=s8[1];
+  var s9=useState(0);var lotesCerrados=s9[0];var setLotesCerrados=s9[1];
+  var s10=useState(false);var modoManual=s10[0];var setModoManual=s10[1];
+  var s11=useState(function(){var d={};LINEAS.forEach(function(l){d[l.prodKey]="";});return d;});
+  var proyManual=s11[0];var setProyManual=s11[1];
+  var s12=useState("21:00");var horaObj=s12[0];var setHoraObj=s12[1];
+
+  function cargar(){
+    setCarg(true);setDiagMsg(null);
+    var semIni=getSemIni();var diaIdx=diaSelIdx;
+    Promise.all([
+      safeFetch(FB_INV),
+      safeFetch(FB_AJU),
+      safeFetch(FB_SEG),
+      safeFetch(FB_CAMPO)
+    ]).then(function(res){
+      var dinv=res[0]||{};
+      var daju=res[1]||{};
+      var dseg=res[2]||{};
+      var dcampo=res[3]||{};
+      var resultProy={};var fuenteProy={};
+      LINEAS.forEach(function(lin){
+        var prod=lin.prodKey;var total=0;var fuente="ninguna";
+        RANCHOS.forEach(function(rid){
+          var kAO=semIni+"_"+rid+"_"+diaIdx+"_"+prod+"_org";
+          var kAC=semIni+"_"+rid+"_"+diaIdx+"_"+prod+"_conv";
+          if(daju[kAO]||daju[kAC]){
+            total+=nv(daju[kAO]&&daju[kAO].rejas||0)+nv(daju[kAC]&&daju[kAC].rejas||0);
+            fuente="ajuste";
+          } else {
+            var kS=semIni+"_"+rid;
+            var sD=dseg[kS]&&dseg[kS].dias&&dseg[kS].dias[diaIdx];
+            if(sD&&sD[prod]){
+              total+=nv(sD[prod].org&&sD[prod].org.rejas||0)+nv(sD[prod].conv&&sD[prod].conv.rejas||0);
+              if(fuente==="ninguna")fuente="semana";
+            } else {
+              var kR=semIni+"|"+rid+"|"+diaIdx;
+              var rD=dcampo[kR];
+              if(rD&&rD[prod]){
+                total+=nv(rD[prod].org&&rD[prod].org.rejas||0)+nv(rD[prod].conv&&rD[prod].conv.rejas||0);
+                if(fuente==="ninguna")fuente="captura";
+              }
+            }
+          }
+        });
+        resultProy[prod]=Math.round(total);
+        fuenteProy[prod]=fuente;
+      });
+      var totalProy=Object.keys(resultProy).reduce(function(s,k){return s+resultProy[k];},0);
+      if(totalProy===0){
+        setDiagMsg("No hay proyeccion para "+DIAS[diaIdx]+". semIni="+semIni+" diaIdx="+diaIdx+". Selecciona otro dia o registra la proyeccion en campo.");
+      }
+      // Contar lotes cerrados
+      var cerrados=0;
+      LINEAS.forEach(function(lin){var lts=(dinv[lin.id]&&dinv[lin.id].lotes)||[];lts.forEach(function(l){if(l.procesado&&l.tsEnvio&&l.tsTermino)cerrados++;});});
+      setLotesCerrados(cerrados);
+      setInv(dinv);setProy(resultProy);setAct(Date.now());setCarg(false);
+    }).catch(function(){setCarg(false);setDiagMsg("Error de red.");});
+  }
+
+  useEffect(function(){cargar();},[diaSelIdx]);
+  useEffect(function(){
+    var t=setInterval(function(){setAhora(Date.now());},30000);
+    return function(){clearInterval(t);};
+  },[]);
+
+  var lineasData=LINEAS.map(function(lin){
+    var d=inv[lin.id]||{};var lotes=d.lotes||[];
+    var espera=lotes.filter(function(l){return !l.enProceso&&!l.procesado;});
+    var enProc=lotes.filter(function(l){return l.enProceso&&!l.procesado;});
+    var listos=lotes.filter(function(l){return l.procesado;});
+    var cajEsp=espera.reduce(function(s,l){return s+(l.cajas||0);},0);
+    var cajProc=enProc.reduce(function(s,l){return s+(l.cajas||0);},0);
+    var cajList=listos.reduce(function(s,l){return s+(l.cajas||0);},0);
+    var cajLleg=cajEsp+cajProc+cajList;
+    var proyectadoCampo=proy[lin.prodKey]||0;
+    var proyectadoMan=parseInt(proyManual[lin.prodKey])||0;
+    var proyectado=proyectadoMan>0?proyectadoMan:proyectadoCampo; // manual tiene prioridad cuando esta capturado
+    var totalDia=Math.max(proyectado,cajLleg);
+    var vel=calcVel(lotes);
+    var velUlt=velUltimo(lotes);
+    // Si no hay lotes cerrados pero hay lotes en proceso, estimar velocidad en vivo
+    var velEnVivo=null;
+    if(!vel&&cajList===0&&enProc.length>0){
+      // Usar lotes en proceso: cajas / tiempo transcurrido
+      var primerEnvio=null;
+      var cajasEnProc=0;
+      enProc.forEach(function(l){if(l.tsEnvio&&(!primerEnvio||l.tsEnvio<primerEnvio))primerEnvio=l.tsEnvio;cajasEnProc+=(l.cajas||0);});
+      listos.forEach(function(l){cajasEnProc+=(l.cajas||0);});
+      if(primerEnvio&&cajasEnProc>0){
+        var hTransc=(ahora-primerEnvio)/3600000;
+        if(hTransc>0.1)velEnVivo=cajasEnProc/hTransc;
+      }
+    }
+    var velCalc=vel||velEnVivo;
+    var velMalla=calcVelMalla(lotes);
+    var lotesComp=listos.filter(function(l){return l.tsEnvio&&l.tsTermino;}).length;
+    var pendiente=Math.max(0,totalDia-cajList);
+    var etaTs=velCalc&&pendiente>0?ahora+pendiente/velCalc*3600000:null;
+    var velMin=velCalc?r1(velCalc/60):null;
+    var velUltMin=velUlt?r1(velUlt/60):null;
+    var usandoVelVivo=!vel&&velEnVivo>0;
+    var pct=totalDia>0?Math.round(cajList/totalDia*100):0;
+    return{lin:lin,lotes:lotes,enProc:enProc,listos:listos,
+      cajEsp:cajEsp,cajProc:cajProc,cajList:cajList,cajLleg:cajLleg,
+      proyectado:proyectado,totalDia:totalDia,pendiente:pendiente,
+      vel:vel,velCalc:velCalc,velUlt:velUlt,velMin:velMin,velUltMin:velUltMin,usandoVelVivo:usandoVelVivo||false,
+      velMalla:velMalla,lotesComp:lotesComp,etaTs:etaTs,pct:pct,
+      activa:totalDia>0};
+  });
+
+  var activas=lineasData.filter(function(ld){return ld.activa;});
+  var etaGlobal=null;
+  activas.forEach(function(ld){if(ld.etaTs&&(!etaGlobal||ld.etaTs>etaGlobal))etaGlobal=ld.etaTs;});
+  var etaTarde=etaGlobal&&new Date(etaGlobal).getHours()>=HORA_LIMITE;
+  var etaMana=etaGlobal&&esManana(etaGlobal);
+
+  return(
+    <div>
+      {/* HEADER */}
+      <div className="hdr">
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+          <div>
+            <div style={{fontSize:20,fontWeight:900,color:"#7eb3ff",letterSpacing:0.5}}>Panel de Turno</div>
+            <div style={{fontSize:9,color:"#1e3a5a",marginTop:1}}>
+              {lotesCerrados>0?"Vel. de "+lotesCerrados+" lote"+(lotesCerrados!==1?"s":"")+" cerrados":"Sin lotes cerrados aun"}
+            </div>
+          </div>
+          <div style={{display:"flex",gap:8,alignItems:"center"}}>
+            {act&&<div style={{fontSize:9,color:"#1e3a5a"}}>Act. {horaFmt(act)}</div>}
+            <button className="rbtn" onClick={cargar} disabled={carg} style={{padding:"7px 12px",fontSize:11}}>{carg?"...":"Actualizar"}</button>
+          </div>
+        </div>
+        {/* Selector de dia */}
+        <div className="dsels">
+          {DIAS.map(function(d,i){return(
+            <button key={i} className={"dsel "+(diaSelIdx===i?"on":"")} onClick={function(){setDiaSelIdx(i);}}>
+              {d.slice(0,3)}{i===getDiaIdx()?" (Hoy)":""}
+            </button>
+          );})}
+        </div>
+        {/* Tabs */}
+        <div className="tabs">
+          <button className={"tab "+(tab==="rend"?"on":"")} onClick={function(){setTab("rend");}}>Rendimiento</button>
+          <button className={"tab "+(tab==="eta"?"on":"")} onClick={function(){setTab("eta");}}>Hora Salida</button>
+          <button className={"tab "+(tab==="meta"?"on":"")} onClick={function(){setTab("meta");}} style={{color:tab==="meta"?"#fbbf24":"#2a4a6a",borderBottom:tab==="meta"?"3px solid #fbbf24":"3px solid transparent",background:tab==="meta"?"rgba(251,191,36,0.1)":"transparent"}}>Mi Meta</button>
+        </div>
+      </div>
+
+      <div className="wrap">
+        {/* Diagnostico */}
+        {diagMsg&&(
+          <div style={{background:"rgba(251,191,36,0.06)",border:"1px solid rgba(251,191,36,0.2)",borderRadius:10,padding:"9px 12px",marginBottom:10,fontSize:11,color:"rgba(251,191,36,0.7)",lineHeight:1.5}}>
+            {diagMsg}
+          </div>
+        )}
+
+        {/* PROYECCION MANUAL - siempre visible */}
+        <div style={{background:"rgba(255,255,255,0.02)",border:"2px solid rgba(126,179,255,0.12)",borderRadius:12,padding:"12px",marginBottom:12}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:modoManual?12:0}}>
+            <div>
+              <div style={{fontSize:11,fontWeight:900,color:"#7eb3ff"}}>Proyeccion manual</div>
+              {!modoManual&&(
+                <div style={{fontSize:9,color:"#1e3a5a",marginTop:1}}>
+                  {Object.keys(proyManual).some(function(k){return parseInt(proyManual[k])>0;})
+                    ?"Activa: "+LINEAS.filter(function(l){return parseInt(proyManual[l.prodKey])>0;}).map(function(l){return l.nombre+" "+proyManual[l.prodKey]+" rjs";}).join(" . ")
+                    :"Sin datos manuales"}
+                </div>
+              )}
+            </div>
+            <div style={{display:"flex",gap:6}}>
+              {Object.keys(proyManual).some(function(k){return parseInt(proyManual[k])>0;})&&(
+                <button onClick={function(){var d={};LINEAS.forEach(function(l){d[l.prodKey]="";});setProyManual(d);setModoManual(false);}}
+                  style={{padding:"6px 10px",background:"rgba(239,68,68,0.1)",border:"1px solid rgba(239,68,68,0.3)",borderRadius:7,color:"#ef5350",fontFamily:"system-ui",fontSize:11,fontWeight:700,cursor:"pointer"}}>
+                  Borrar
+                </button>
+              )}
+              <button onClick={function(){setModoManual(!modoManual);}}
+                style={{padding:"6px 12px",background:modoManual?"rgba(126,179,255,0.15)":"rgba(126,179,255,0.07)",border:"2px solid rgba(126,179,255,0.3)",borderRadius:7,color:"#7eb3ff",fontFamily:"system-ui",fontSize:11,fontWeight:800,cursor:"pointer"}}>
+                {modoManual?"Cerrar":"Editar"}
+              </button>
+            </div>
+          </div>
+          {modoManual&&(
+            <div>
+              <div style={{fontSize:8,fontWeight:900,letterSpacing:2,color:"rgba(126,179,255,0.4)",marginBottom:10}}>REJAS POR PRODUCTO - EDITA LO QUE NECESITES</div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}}>
+                {LINEAS.map(function(lin){
+                  return(
+                    <div key={lin.prodKey}>
+                      <div style={{fontSize:9,fontWeight:900,letterSpacing:1,color:lin.color,marginBottom:4,textTransform:"uppercase"}}>{lin.nombre}</div>
+                      <input type="number" min="0" placeholder="0" value={proyManual[lin.prodKey]}
+                        onChange={function(e){var nd=Object.assign({},proyManual);nd[lin.prodKey]=e.target.value;setProyManual(nd);}}
+                        style={{width:"100%",background:"rgba(0,0,0,0.45)",border:"2px solid "+lin.color+"55",borderRadius:8,padding:"9px 10px",color:lin.color,fontFamily:"system-ui",fontSize:18,fontWeight:900,outline:"none",textAlign:"center"}}/>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{display:"flex",gap:8}}>
+                <button onClick={function(){var d={};LINEAS.forEach(function(l){d[l.prodKey]="";});setProyManual(d);}}
+                  style={{flex:1,padding:"8px",background:"rgba(239,68,68,0.08)",border:"1px solid rgba(239,68,68,0.25)",borderRadius:8,color:"#ef5350",fontFamily:"system-ui",fontSize:12,fontWeight:700,cursor:"pointer"}}>
+                  Limpiar todo
+                </button>
+                <button onClick={function(){setModoManual(false);}}
+                  style={{flex:2,padding:"8px",background:"rgba(126,179,255,0.12)",border:"2px solid rgba(126,179,255,0.35)",borderRadius:8,color:"#7eb3ff",fontFamily:"system-ui",fontSize:12,fontWeight:900,cursor:"pointer"}}>
+                  Aplicar
+                </button>
+              </div>
+              <div style={{fontSize:9,color:"#1e3a5a",marginTop:8}}>Los cambios se aplican en tiempo real. Si campo tiene proyeccion jalada, esa tiene prioridad por producto.</div>
+            </div>
+          )}
+        </div>
+
+        {/* ===== TAB RENDIMIENTO ===== */}
+        {tab==="rend"&&(
+          <div>
+            <div className="sec">Rendimiento por producto - {DIAS[diaSelIdx]}</div>
+            {activas.length===0&&(
+              <div className="empty">
+                <div style={{fontSize:14,fontWeight:900,color:"rgba(126,179,255,0.3)",marginBottom:8}}>Sin proyeccion para {DIAS[diaSelIdx]}</div>
+                <div style={{fontSize:11,color:"#1e3a5a"}}>Selecciona otro dia o verifica que campo haya proyectado este dia.</div>
+              </div>
+            )}
+            {activas.map(function(ld){
+              var cc=ld.lin.color;
+              var velMejor=ld.velMalla.length>0?ld.velMalla[0]:null;
+              var velPeor=ld.velMalla.length>1?ld.velMalla[ld.velMalla.length-1]:null;
+              var dif=velMejor&&velPeor&&velMejor.velH>0?(velMejor.velH-velPeor.velH)/velMejor.velH:0;
+              return(
+                <div key={ld.lin.id} className="pcard" style={{borderColor:cc+"44"}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+                    <div style={{fontSize:20,fontWeight:900,color:cc,letterSpacing:0.5}}>{ld.lin.nombre}</div>
+                    <div style={{fontSize:9,color:cc,opacity:0.6}}>Proyectado: {ld.proyectado} rjs</div>
+                  </div>
+                  {/* Velocidades - las 3 mas importantes */}
+                  <div className="g3">
+                    <div className="cell">
+                      <div className="cl" style={{color:cc}}>Ultimo lote</div>
+                      <div className="cv" style={{color:ld.velUlt?cc:"rgba(255,255,255,0.15)",fontSize:ld.velUlt?17:13}}>{ld.velUlt?Math.round(ld.velUlt):"--"}</div>
+                      <div className="cu">rjs/h</div>
+                    </div>
+                    <div className="cell" style={{border:"1px solid "+cc+"30",background:ld.vel?"rgba(0,0,0,0.5)":"rgba(0,0,0,0.3)"}}>
+                      <div className="cl" style={{color:cc}}>Promedio</div>
+                      <div className="cv" style={{color:ld.vel?cc:"rgba(255,255,255,0.15)"}}>{ld.velCalc?Math.round(ld.velCalc):"--"}</div>
+                      <div className="cu">rjs/h</div>
+                    </div>
+                    <div className="cell">
+                      <div className="cl" style={{color:cc}}>x min</div>
+                      <div className="cv" style={{color:ld.velMin?cc:"rgba(255,255,255,0.15)"}}>{ld.velMin||"--"}</div>
+                      <div className="cu">rjs/min</div>
+                    </div>
+                  </div>
+                  {/* Progreso */}
+                  <div className="bwrap">
+                    <div className="bfill" style={{width:Math.min(ld.pct,100)+"%",background:"linear-gradient(90deg,"+cc+"88,"+cc+")"}}/>
+                  </div>
+                  <div style={{display:"flex",justifyContent:"space-between",fontSize:9,color:cc,opacity:0.55,marginBottom:8}}>
+                    <span>{ld.pct}% procesado</span>
+                    <span>{ld.cajList}/{ld.totalDia} rjs . {ld.lotesComp} lote{ld.lotesComp!==1?"s":""} cerrado{ld.lotesComp!==1?"s":""}</span>
+                  </div>
+                  {/* En proceso */}
+                  {ld.enProc.length>0&&(
+                    <div style={{fontSize:10,color:"#38bdf8",background:"rgba(56,189,248,0.06)",borderRadius:7,padding:"6px 10px",marginBottom:8,border:"1px solid rgba(56,189,248,0.15)"}}>
+                      En proceso: {ld.enProc.map(function(l){return l.cajas+" rjs M"+l.malla;}).join(" . ")}  -  promedio no cambia hasta cerrar
+                    </div>
+                  )}
+                  {/* Por malla */}
+                  {ld.velMalla.length>0&&(
+                    <div>
+                      <div style={{fontSize:8,fontWeight:900,letterSpacing:2,color:"#1e3a5a",marginBottom:6}}>RENDIMIENTO POR MALLA</div>
+                      {ld.velMalla.map(function(vm){
+                        var esMej=velMejor&&vm.malla===velMejor.malla&&ld.velMalla.length>1;
+                        var esPeor2=velPeor&&vm.malla===velPeor.malla&&ld.velMalla.length>1;
+                        var pctVsMej=velMejor&&velMejor.velH>0?Math.round(vm.velH/velMejor.velH*100):100;
+                        return(
+                          <div key={vm.malla} className="mrow" style={{borderColor:esMej?"rgba(74,222,128,0.2)":esPeor2&&dif>0.25?"rgba(239,68,68,0.2)":"rgba(255,255,255,0.04)"}}>
+                            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
+                              <div style={{display:"flex",alignItems:"center",gap:7}}>
+                                <div style={{width:7,height:7,borderRadius:"50%",background:esMej?"#4ade80":esPeor2&&dif>0.25?"#ef5350":cc}}/>
+                                <span style={{fontSize:12,fontWeight:800,color:cc}}>Malla {vm.malla}</span>
+                                <span style={{fontSize:9,color:"rgba(255,255,255,0.2)"}}>{vm.n} lote{vm.n!==1?"s":""}</span>
+                              </div>
+                              <span style={{fontSize:15,fontWeight:900,color:esMej?"#4ade80":esPeor2&&dif>0.25?"#ef5350":"#fff",fontFamily:"Georgia,serif"}}>{Math.round(vm.velH)} rjs/h</span>
+                            </div>
+                            {ld.velMalla.length>1&&(
+                              <div style={{height:3,borderRadius:2,background:"rgba(255,255,255,0.05)"}}>
+                                <div style={{height:"100%",width:pctVsMej+"%",borderRadius:2,background:esMej?"#4ade80":esPeor2&&dif>0.25?"#ef5350":cc+"88"}}/>
+                              </div>
+                            )}
+                            {esPeor2&&dif>0.25&&(
+                              <div style={{marginTop:5,fontSize:10,color:"#ef5350",fontWeight:700,background:"rgba(239,68,68,0.07)",borderRadius:5,padding:"3px 8px"}}>
+                                {Math.round(dif*100)}% mas lenta  -  ir a verificar calidad
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {!ld.velCalc&&<div style={{fontSize:9,color:"#1e3a5a",marginTop:4}}>Envia un lote a proceso para ver rendimiento estimado</div>}{ld.usandoVelVivo&&<div style={{fontSize:9,color:"rgba(251,191,36,0.5)",marginTop:4}}>Velocidad estimada en vivo - se afina al cerrar el lote</div>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ===== TAB HORA DE SALIDA ===== */}
+        {tab==="eta"&&(
+          <div>
+            {/* ETA global */}
+            {etaGlobal&&(
+              <div className="eta-card" style={{borderColor:etaTarde||etaMana?"rgba(239,68,68,0.6)":"rgba(74,222,128,0.35)",background:etaTarde||etaMana?"rgba(239,68,68,0.07)":"rgba(74,222,128,0.04)"}}>
+                <div style={{fontSize:9,fontWeight:900,letterSpacing:4,textTransform:"uppercase",color:etaTarde||etaMana?"rgba(239,68,68,0.7)":"rgba(74,222,128,0.7)",marginBottom:6}}>Hora estimada de salida</div>
+                <div className="eta-hora" style={{color:etaTarde||etaMana?"#ef5350":"#4ade80",textShadow:"0 0 30px "+(etaTarde||etaMana?"rgba(239,68,68,0.5)":"rgba(74,222,128,0.5)")}}>{horaFmt(etaGlobal)}</div>
+                <div style={{fontSize:12,color:etaTarde||etaMana?"rgba(239,68,68,0.6)":"rgba(74,222,128,0.6)",marginTop:6}}>
+                  {etaMana?"Termina MANANA":etaTarde?"DESPUES DE LAS 10 PM - SUBIR VELOCIDAD":"Dentro del horario objetivo"}
+                </div>
+              </div>
+            )}
+            {!etaGlobal&&activas.length>0&&(
+              <div className="eta-card" style={{borderColor:"rgba(126,179,255,0.15)",background:"rgba(126,179,255,0.03)"}}>
+                <div style={{fontSize:9,fontWeight:900,letterSpacing:3,color:"rgba(126,179,255,0.4)",marginBottom:8}}>HORA DE SALIDA</div>
+                <div style={{fontSize:18,color:"rgba(126,179,255,0.3)",fontWeight:700,margin:"8px 0"}}>Cierra el primer lote</div>
+                <div style={{fontSize:10,color:"rgba(126,179,255,0.3)"}}>La velocidad se calcula al completar un lote</div>
+              </div>
+            )}
+
+            {/* Por linea */}
+            <div className="sec">Por producto</div>
+            {activas.map(function(ld){
+              var cc=ld.lin.color;
+              var alerta=ld.etaTs&&(new Date(ld.etaTs).getHours()>=HORA_LIMITE||esManana(ld.etaTs));
+              return(
+                <div key={ld.lin.id} style={{background:"rgba(255,255,255,0.025)",borderRadius:12,padding:"13px",marginBottom:8,border:"2px solid "+(alerta?"rgba(239,68,68,0.4)":cc+"33")}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                    <div>
+                      <div style={{fontSize:20,fontWeight:900,color:cc}}>{ld.lin.nombre}</div>
+                      <div style={{fontSize:10,color:cc,opacity:0.55,marginTop:2}}>
+                        {ld.vel?"Vel. promedio: "+Math.round(ld.velCalc)+" rjs/h":"Sin velocidad aun"}
+                      </div>
+                    </div>
+                    <div style={{textAlign:"right"}}>
+                      {ld.etaTs?(
+                        <div>
+                          <div style={{fontSize:36,fontWeight:900,color:alerta?"#ef5350":cc,fontFamily:"Georgia,serif",textShadow:"0 0 12px "+(alerta?"rgba(239,68,68,0.4)":cc+"50")}}>{horaFmt(ld.etaTs)}</div>
+                          <div style={{fontSize:9,color:alerta?"rgba(239,68,68,0.6)":cc,opacity:0.7}}>ETA</div>
+                        </div>
+                      ):(
+                        <div style={{fontSize:12,color:"rgba(255,255,255,0.15)",fontWeight:700}}>{ld.pendiente>0?"Sin ETA":"Listo"}</div>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{marginTop:10,display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6}}>
+                    <div className="cell"><div className="cl">Proyectado</div><div className="cv" style={{color:cc}}>{ld.proyectado||"-"}</div><div className="cu">rjs</div></div>
+                    <div className="cell"><div className="cl">Procesado</div><div className="cv" style={{color:"#4ade80"}}>{ld.cajList||"-"}</div><div className="cu">rjs</div></div>
+                    <div className="cell"><div className="cl">Pendiente</div><div className="cv" style={{color:"#fbbf24"}}>{ld.pendiente||"-"}</div><div className="cu">rjs</div></div>
+                  </div>
+                  {ld.vel&&ld.pendiente>0&&(
+                    <div style={{marginTop:8,textAlign:"center",fontSize:11,color:cc,opacity:0.7}}>
+                      {ld.pendiente} rjs pendientes a {Math.round(ld.vel)} rjs/h = {fmtDur(ld.pendiente/ld.vel*60)}
+                    </div>
+                  )}
+                  {alerta&&(
+                    <div className="alerta" style={{borderColor:"rgba(239,68,68,0.4)",background:"rgba(239,68,68,0.07)",color:"#ef5350"}}>
+                      {esManana(ld.etaTs)?"TERMINA MANANA "+horaFmt(ld.etaTs)+" - BUSCAR REFUERZO":"ETA "+horaFmt(ld.etaTs)+" - SUBIR VELOCIDAD"}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {activas.length===0&&(
+              <div className="empty">
+                <div style={{fontSize:13,fontWeight:900,color:"rgba(126,179,255,0.3)",marginBottom:6}}>Sin proyeccion para {DIAS[diaSelIdx]}</div>
+                <div style={{fontSize:10,color:"#1e3a5a"}}>Selecciona otro dia arriba</div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===== TAB MI META ===== */}
+        {tab==="meta"&&(
+          <div>
+            <div className="sec" style={{color:"#fbbf24"}}>A que hora quiero salir</div>
+            {/* Input hora objetivo */}
+            <div style={{background:"rgba(251,191,36,0.05)",border:"2px solid rgba(251,191,36,0.2)",borderRadius:14,padding:"16px",marginBottom:14,textAlign:"center"}}>
+              <div style={{fontSize:9,fontWeight:900,letterSpacing:3,textTransform:"uppercase",color:"rgba(251,191,36,0.5)",marginBottom:10}}>Hora objetivo de salida</div>
+              <input type="time" value={horaObj} onChange={function(e){setHoraObj(e.target.value);}}
+                style={{background:"rgba(0,0,0,0.5)",border:"2px solid rgba(251,191,36,0.4)",borderRadius:10,padding:"12px 20px",color:"#fbbf24",fontFamily:"Georgia,serif",fontSize:36,fontWeight:900,outline:"none",textAlign:"center",width:"100%"}}/>
+              <div style={{fontSize:10,color:"rgba(251,191,36,0.4)",marginTop:8}}>Ajusta la hora y ve el rendimiento necesario por producto</div>
+            </div>
+
+            {/* Calculo por producto */}
+            {(function(){
+              if(!horaObj)return null;
+              var parts=horaObj.split(":");
+              var horaH=parseInt(parts[0]);var horaM=parseInt(parts[1])||0;
+              var now=new Date();
+              var targetTs=new Date(now);
+              targetTs.setHours(horaH,horaM,0,0);
+              // Si la hora objetivo ya paso hoy, moverlo a manana
+              if(targetTs<=now)targetTs.setDate(targetTs.getDate()+1);
+              var horasDisp=(targetTs-now)/3600000;
+              var minDisp=(targetTs-now)/60000;
+
+              var hayLineas=activas.length>0;
+              if(!hayLineas)return(
+                <div className="empty">
+                  <div style={{fontSize:13,color:"rgba(251,191,36,0.3)"}}>Sin proyeccion activa</div>
+                  <div style={{fontSize:10,color:"#1e3a5a",marginTop:6}}>Captura la proyeccion para ver el rendimiento necesario</div>
+                </div>
+              );
+
+              return(
+                <div>
+                  <div style={{background:"rgba(0,0,0,0.4)",border:"1px solid rgba(251,191,36,0.15)",borderRadius:10,padding:"10px 14px",marginBottom:14,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                    <span style={{fontSize:11,color:"rgba(251,191,36,0.6)"}}>Tiempo disponible</span>
+                    <span style={{fontSize:17,fontWeight:900,color:"#fbbf24",fontFamily:"Georgia,serif"}}>{Math.floor(horasDisp)}h {Math.round(minDisp%60)}m</span>
+                  </div>
+                  {activas.map(function(ld){
+                    var cc=ld.lin.color;
+                    if(!ld.pendiente)return(
+                      <div key={ld.lin.id} style={{background:"rgba(74,222,128,0.06)",border:"2px solid rgba(74,222,128,0.2)",borderRadius:12,padding:"12px 14px",marginBottom:8,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                        <span style={{fontSize:16,fontWeight:900,color:"#4ade80"}}>{ld.lin.nombre}</span>
+                        <span style={{fontSize:13,fontWeight:900,color:"#4ade80",background:"rgba(74,222,128,0.12)",padding:"4px 12px",borderRadius:8,border:"1px solid rgba(74,222,128,0.3)"}}>TERMINADO</span>
+                      </div>
+                    );
+                    var velNecesaria=horasDisp>0?ld.pendiente/horasDisp:null;
+                    var velActual=ld.vel;
+                    var diferencia=velNecesaria&&velActual?velNecesaria-velActual:null;
+                    var pctSubida=velNecesaria&&velActual&&velActual>0?Math.round((velNecesaria-velActual)/velActual*100):null;
+                    var okVel=diferencia!==null&&diferencia<=0;
+                    var muySuave=pctSubida!==null&&pctSubida>0&&pctSubida<=15;
+                    var difColor=okVel?"#4ade80":pctSubida&&pctSubida>30?"#ef5350":"#fbbf24";
+                    return(
+                      <div key={ld.lin.id} style={{background:"rgba(255,255,255,0.03)",border:"2px solid "+cc+"44",borderRadius:13,padding:"14px",marginBottom:10}}>
+                        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+                          <div style={{fontSize:19,fontWeight:900,color:cc}}>{ld.lin.nombre}</div>
+                          <div style={{fontSize:10,color:cc,opacity:0.6}}>{ld.pendiente} rjs pendientes</div>
+                        </div>
+                        {/* Velocidad necesaria vs actual */}
+                        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}}>
+                          <div style={{background:"rgba(0,0,0,0.45)",borderRadius:10,padding:"12px 8px",textAlign:"center",border:"2px solid "+cc+"44"}}>
+                            <div style={{fontSize:8,fontWeight:900,letterSpacing:1.5,textTransform:"uppercase",color:cc,opacity:0.7,marginBottom:5}}>Velocidad actual</div>
+                            <div style={{fontSize:26,fontWeight:900,color:velActual?cc:"rgba(255,255,255,0.2)",fontFamily:"Georgia,serif"}}>{velActual?Math.round(velActual):"--"}</div>
+                            <div style={{fontSize:9,color:cc,opacity:0.55,marginTop:2}}>rjs/hora</div>
+                            {!velActual&&<div style={{fontSize:9,color:"rgba(255,255,255,0.2)",marginTop:2}}>sin lotes cerrados</div>}
+                          </div>
+                          <div style={{background:okVel?"rgba(74,222,128,0.08)":"rgba(251,191,36,0.06)",borderRadius:10,padding:"12px 8px",textAlign:"center",border:"2px solid "+(okVel?"rgba(74,222,128,0.4)":"rgba(251,191,36,0.3)")}}>
+                            <div style={{fontSize:8,fontWeight:900,letterSpacing:1.5,textTransform:"uppercase",color:okVel?"#4ade80":"#fbbf24",opacity:0.8,marginBottom:5}}>Necesitas</div>
+                            <div style={{fontSize:26,fontWeight:900,color:okVel?"#4ade80":"#fbbf24",fontFamily:"Georgia,serif"}}>{velNecesaria?Math.ceil(velNecesaria):"--"}</div>
+                            <div style={{fontSize:9,color:okVel?"#4ade80":"#fbbf24",opacity:0.6,marginTop:2}}>rjs/hora</div>
+                          </div>
+                        </div>
+                        {/* Diagnostico */}
+                        {velNecesaria&&(
+                          <div style={{borderRadius:10,padding:"10px 12px",textAlign:"center",border:"2px solid "+difColor+"50",background:difColor+"0d"}}>
+                            {okVel?(
+                              <div>
+                                <div style={{fontSize:13,fontWeight:900,color:"#4ade80"}}>Vas bien. Puedes salir antes de las {horaObj}</div>
+                                <div style={{fontSize:10,color:"rgba(74,222,128,0.6)",marginTop:3}}>Con velocidad actual terminas {velActual?fmtDur(ld.pendiente/velActual*60)+" antes de tu meta":""}</div>
+                              </div>
+                            ):pctSubida>30?(
+                              <div>
+                                <div style={{fontSize:13,fontWeight:900,color:"#ef5350"}}>Necesitas subir {pctSubida}% tu velocidad</div>
+                                <div style={{fontSize:10,color:"rgba(239,68,68,0.6)",marginTop:3}}>Requieres {Math.ceil(velNecesaria)} rjs/h  -  considera refuerzo de otra linea</div>
+                              </div>
+                            ):(
+                              <div>
+                                <div style={{fontSize:13,fontWeight:900,color:"#fbbf24"}}>Sube {pctSubida}% tu velocidad</div>
+                                <div style={{fontSize:10,color:"rgba(251,191,36,0.6)",marginTop:3}}>De {velActual?Math.round(velActual):"?"} a {Math.ceil(velNecesaria)} rjs/h  -  es alcanzable</div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {!velActual&&(
+                          <div style={{fontSize:10,color:"#1e3a5a",textAlign:"center",marginTop:4}}>Cierra el primer lote para ver si vas al ritmo correcto</div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        <div style={{fontSize:9,color:"#1e3a5a",textAlign:"center",marginTop:14,lineHeight:1.7}}>
+          Proyeccion: campo-proyeccion . Velocidad: recibo de fruta<br/>
+          Promedio se actualiza al CERRAR cada lote
+        </div>
+      </div>
+    </div>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
